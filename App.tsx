@@ -1,31 +1,25 @@
-import { BricolageGrotesque_400Regular } from '@expo-google-fonts/bricolage-grotesque/400Regular';
-import { BricolageGrotesque_600SemiBold } from '@expo-google-fonts/bricolage-grotesque/600SemiBold';
-import { BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque/700Bold';
-import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono/400Regular';
-import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono/500Medium';
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
-import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Pressable, ScrollView, ScrollViewInstance, Share, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, ScrollView, ScrollViewInstance, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { blank, Data, dkey, hhmm, Item, itemByKey, load, LogEntry, persist, sample, settingsOf } from './src/lib';
-import { Loader } from './src/Loader';
 import {
   ACT_SKIP, ACT_SNOOZE, ACT_TAKE, cancelAll, getPermState, PermState, ReminderData, reminderDay, requestExact, requestPermission,
   reschedule, ScheduleResult, sendTest, snooze, SNOOZE_MIN,
 } from './src/notify';
-import { Actions, Log, More, MoreActions, Plan, Today } from './src/screens';
-import { EntrySheet, Form, newForm, PhysioForm, PhysioSheet, ReminderSheet, RestoreSheet, WipeSheet } from './src/sheets';
-import { C } from './src/theme';
-import { Grid, T } from './src/ui';
+import { Actions, History, Plan, Settings, SettingsActions, Today } from './src/screens';
+import { AddSheet, AddTarget, PhysioForm, PhysioSheet, ReminderSheet, RestoreSheet } from './src/sheets';
+import { C, R } from './src/theme';
+import { Icon, IconName, success, tap } from './src/ui';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-type View_ = 'today' | 'plan' | 'log' | 'settings';
-type Toast = { msg: string; undo?: { day: string; key: string } } | null;
+type Tab = 'today' | 'plan' | 'history' | 'settings';
+type Toast = { msg: string; undo?: { day: string; keys: string[] } } | null;
+const APP_NAME = 'License to Pill';
 
 export default function App() {
   return (
@@ -37,22 +31,13 @@ export default function App() {
 
 function Main() {
   const insets = useSafeAreaInsets();
-  const [fontsLoaded] = useFonts({
-    BricolageGrotesque_400Regular,
-    BricolageGrotesque_600SemiBold,
-    BricolageGrotesque_700Bold,
-    JetBrainsMono_400Regular,
-    JetBrainsMono_500Medium,
-  });
   const [data, setData] = useState<Data | null>(null);
   const dataRef = useRef<Data | null>(null);
   dataRef.current = data;
-  const [loader, setLoader] = useState(true);
-  const [view, setView] = useState<View_>('today');
-  const [confirmDel, setConfirmDel] = useState<string | null>(null);
-  const [form, setForm] = useState<Form | null>(null);
+  const [tab, setTab] = useState<Tab>('today');
+  const [adding, setAdding] = useState<AddTarget>(null);
   const [physio, setPhysio] = useState<PhysioForm | null>(null);
-  const [sheet, setSheet] = useState<'restore' | 'wipe' | null>(null);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const [toast, setToastState] = useState<Toast>(null);
   const [now, setNow] = useState(new Date());
   const [perm, setPerm] = useState<PermState | null>(null);
@@ -67,10 +52,9 @@ function Main() {
       setData(first);
     });
   }, []);
-  const ready = fontsLoaded && !!data;
   useEffect(() => {
-    if (ready) SplashScreen.hideAsync().catch(() => {});
-  }, [ready]);
+    if (data) SplashScreen.hideAsync().catch(() => {});
+  }, [data]);
 
   /* ---------- clock ---------- */
   useEffect(() => {
@@ -83,7 +67,7 @@ function Main() {
   const showToast = useCallback((t: Toast) => {
     setToastState(t);
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastState(null), 3600);
+    toastTimer.current = setTimeout(() => setToastState(null), 5000);
   }, []);
 
   /* ---------- data updates ---------- */
@@ -95,12 +79,14 @@ function Main() {
       return next;
     });
   }, []);
-  const setLog = useCallback(
-    (day: string, key: string, val: LogEntry | null) =>
+  const setLogs = useCallback(
+    (day: string, entries: [string, LogEntry | null][]) =>
       update((d) => {
         const logs = { ...d.logs, [day]: { ...(d.logs[day] || {}) } };
-        if (val) logs[day][key] = val;
-        else delete logs[day][key];
+        for (const [key, val] of entries) {
+          if (val) logs[day][key] = val;
+          else delete logs[day][key];
+        }
         return { ...d, logs };
       }),
     [update],
@@ -127,15 +113,15 @@ function Main() {
   }, [refreshPerm]);
 
   // Explain reminders before the system prompt: once per launch when there is a real plan
-  // and the person hasn't decided yet, and again right after they add their first entry.
+  // and the person hasn't decided yet, and right after they add their first entry.
   const [askOpen, setAskOpen] = useState(false);
   const asked = useRef(false);
   useEffect(() => {
-    if (!ready || loader || asked.current || !perm || perm.granted || !perm.canAsk) return;
-    if (!dataRef.current || dataRef.current.sample || !dataRef.current.items.length) return;
+    if (!data || asked.current || !perm || perm.granted || !perm.canAsk) return;
+    if (data.sample || !data.items.length) return;
     asked.current = true;
     setAskOpen(true);
-  }, [ready, loader, perm, data]);
+  }, [perm, data]);
 
   /* ---------- notification taps and buttons ---------- */
   const handled = useRef(new Set<string>());
@@ -154,29 +140,32 @@ function Main() {
       Notifications.dismissNotificationAsync(r.notification.request.identifier).catch(() => {});
 
       const raw = r.notification.request.content.data as Partial<ReminderData> | undefined;
-      setView('today');
+      setTab('today');
       const day = reminderDay(r.notification);
       if (!raw?.keys?.length || !day) return;
       const rd = { ...raw, day } as ReminderData; // a weekly reminder logs against the day it arrived
       const keys = rd.keys.filter((k) => !(d.logs[rd.day] || {})[k] && itemByKey(d, k));
       const nowT = hhmm(new Date());
       if (r.actionIdentifier === ACT_TAKE) {
-        keys.forEach((k) => {
-          const it = itemByKey(d, k)!;
-          setLog(rd.day, k, it.type === 'physio' ? { s: 'done', at: nowT, sets: it.sets } : { s: 'taken', at: nowT });
-        });
-        if (keys.length) showToast({ msg: keys.length === 1 ? itemByKey(d, keys[0])!.name + ' logged' : keys.length + ' doses logged', undo: keys.length === 1 ? { day: rd.day, key: keys[0] } : undefined });
+        setLogs(
+          rd.day,
+          keys.map((k) => {
+            const it = itemByKey(d, k)!;
+            return [k, it.type === 'physio' ? { s: 'done', at: nowT, sets: it.sets } : { s: 'taken', at: nowT }];
+          }),
+        );
+        if (keys.length) showToast({ msg: keys.length === 1 ? itemByKey(d, keys[0])!.name + ' taken' : keys.length + ' doses taken', undo: { day: rd.day, keys } });
       } else if (r.actionIdentifier === ACT_SKIP) {
-        keys.forEach((k) => setLog(rd.day, k, { s: 'skipped', at: nowT }));
-        if (keys.length) showToast({ msg: 'Marked as skipped', undo: keys.length === 1 ? { day: rd.day, key: keys[0] } : undefined });
+        setLogs(rd.day, keys.map((k) => [k, { s: 'skipped', at: nowT }]));
+        if (keys.length) showToast({ msg: 'Marked as skipped', undo: { day: rd.day, keys } });
       } else if (r.actionIdentifier === ACT_SNOOZE) {
-        if (keys.length) snooze(d, { ...rd, keys }).then(() => showToast({ msg: `Reminding you again in ${SNOOZE_MIN} min` }));
+        if (keys.length) snooze(d, { ...rd, keys }).then(() => showToast({ msg: `I'll remind you again in ${SNOOZE_MIN} minutes` }));
       } else if (keys.length === 1 && rd.day === dkey(new Date())) {
         const it = itemByKey(d, keys[0])!;
         if (it.type === 'physio') setPhysio({ key: keys[0], sets: it.sets, pain: 2, note: '' });
       }
     },
-    [setLog, showToast],
+    [setLogs, showToast],
   );
   useEffect(() => {
     Notifications.getLastNotificationResponseAsync().then((r) => r && handleResponse(r)).catch(() => {});
@@ -192,18 +181,29 @@ function Main() {
 
   /* ---------- actions ---------- */
   const today = dkey(now);
+  const nameOf = (key: string) => (data && itemByKey(data, key)?.name) || 'Dose';
   const a: Actions = {
-    add: () => setForm(newForm('med')),
+    add: () => setAdding({ kind: 'new' }),
     take: (key) => {
-      setLog(dkey(new Date()), key, { s: 'taken', at: hhmm(new Date()) });
-      showToast({ msg: (data && itemByKey(data, key)?.name) + ' taken', undo: { day: dkey(new Date()), key } });
+      success();
+      const day = dkey(new Date());
+      setLogs(day, [[key, { s: 'taken', at: hhmm(new Date()) }]]);
+      showToast({ msg: nameOf(key) + ' taken', undo: { day, keys: [key] } });
+    },
+    takeAll: (keys) => {
+      success();
+      const day = dkey(new Date());
+      const at = hhmm(new Date());
+      setLogs(day, keys.map((k) => [k, { s: 'taken', at }]));
+      showToast({ msg: keys.length + ' doses taken', undo: { day, keys } });
     },
     skip: (key) => {
-      setLog(dkey(new Date()), key, { s: 'skipped', at: hhmm(new Date()) });
-      showToast({ msg: 'Marked as skipped', undo: { day: dkey(new Date()), key } });
+      const day = dkey(new Date());
+      setLogs(day, [[key, { s: 'skipped', at: hhmm(new Date()) }]]);
+      showToast({ msg: nameOf(key) + ' skipped', undo: { day, keys: [key] } });
     },
     undo: (day, key) => {
-      setLog(day, key, null);
+      setLogs(day, [[key, null]]);
       setToastState(null);
     },
     logPhysio: (key) => {
@@ -211,15 +211,12 @@ function Main() {
       if (it && it.type === 'physio') setPhysio({ key, sets: it.sets, pain: 2, note: '' });
     },
     clearSample: () => update(() => blank()),
-    edit: (it: Item) => setForm(newForm(it.type, it)),
-    remove: (id) => {
-      update((d) => ({ ...d, items: d.items.filter((x) => x.id !== id) }));
-      setConfirmDel(null);
-      showToast({ msg: 'Removed' });
-    },
+    edit: (it: Item) => setAdding({ kind: 'edit', item: it }),
   };
-  const m: MoreActions = {
-    setName: (n) => update((d) => ({ ...d, name: n })),
+  const m: SettingsActions = {
+    setName: (n) => {
+      if (dataRef.current && n !== dataRef.current.name) update((d) => ({ ...d, name: n }));
+    },
     enableReminders: async () => {
       setAskOpen(false);
       if (perm && !perm.granted && !perm.canAsk) {
@@ -228,7 +225,7 @@ function Main() {
       }
       const p = await requestPermission();
       setPerm(p);
-      if (!p.granted) showToast({ msg: 'Reminders stay off. You can turn them on in More.' });
+      if (!p.granted) showToast({ msg: 'Reminders are still off. You can turn them on in Settings.' });
       if (dataRef.current) reschedule(dataRef.current).then(setSched);
     },
     allowExact: async () => {
@@ -237,73 +234,90 @@ function Main() {
     },
     test: async () => {
       await sendTest();
-      showToast({ msg: 'Test reminder in 5 seconds. Lock your phone to see it.' });
+      showToast({ msg: 'A test reminder arrives in 5 seconds. Lock your phone to see it.' });
     },
     setNag: (v) => update((d) => ({ ...d, settings: { ...settingsOf(d), nag: v } })),
     backup: () => {
       if (!data) return;
-      Share.share({ title: 'PillTime backup ' + dkey(new Date()), message: JSON.stringify(data) }).catch(() => {});
+      Share.share({ title: APP_NAME + ' backup ' + dkey(new Date()), message: JSON.stringify(data) }).catch(() => {});
     },
-    restore: () => setSheet('restore'),
-    wipe: () => setSheet('wipe'),
+    restore: () => setRestoreOpen(true),
+    wipe: () =>
+      Alert.alert('Erase everything?', 'Your plan, history and reminders are removed from this phone. Back up first if you might want them again.', [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Erase',
+          style: 'destructive',
+          onPress: () => {
+            cancelAll().catch(() => {});
+            update(() => blank());
+            go('today');
+            showToast({ msg: 'Everything was erased' });
+          },
+        },
+      ]),
   };
 
-  const go = (v: View_) => {
-    setView(v);
-    setConfirmDel(null);
+  const go = (t: Tab) => {
+    setTab(t);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
-  if (!ready || !data) return <View style={{ flex: 1, backgroundColor: C.ink }} />;
+  if (!data) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
-  // A loud banner on Today whenever reminders can't be trusted.
+  // A clear warning on Today whenever reminders can't be trusted.
   const alert =
     data.sample || !data.items.length || !perm
       ? null
       : !perm.granted
-        ? { msg: 'Reminders are off. PillTime can’t notify you at dose times.', label: perm.canAsk ? 'Turn on' : 'Open Settings', onPress: m.enableReminders }
+        ? { msg: "We can't notify you at dose times.", label: perm.canAsk ? 'Turn on' : 'Settings', onPress: m.enableReminders }
         : !perm.exact
           ? { msg: 'Reminders may arrive a few minutes late on this phone.', label: 'Fix', onPress: m.allowExact }
           : null;
 
   return (
     <View style={st.root}>
-      <StatusBar style="light" />
-      <Grid />
+      <StatusBar style="dark" />
       <ScrollView
         ref={scrollRef}
         style={{ flex: 1 }}
-        contentContainerStyle={[st.main, { paddingTop: insets.top + 22, paddingLeft: Math.max(18, insets.left), paddingRight: Math.max(18, insets.right) }]}
+        contentContainerStyle={[st.main, { paddingTop: insets.top + 16, paddingLeft: Math.max(20, insets.left), paddingRight: Math.max(20, insets.right), paddingBottom: 32 }]}
         keyboardShouldPersistTaps="handled"
       >
-        {view === 'plan' ? (
-          <Plan data={data} a={a} confirmDel={confirmDel} setConfirmDel={setConfirmDel} />
-        ) : view === 'log' ? (
-          <Log data={data} />
-        ) : view === 'settings' ? (
-          <More data={data} m={m} perm={perm} sched={sched} />
+        {tab === 'plan' ? (
+          <Plan data={data} a={a} />
+        ) : tab === 'history' ? (
+          <History data={data} />
+        ) : tab === 'settings' ? (
+          <Settings data={data} m={m} perm={perm} sched={sched} version={Constants.expoConfig?.version || ''} />
         ) : (
           <Today data={data} a={a} now={now} alert={alert} />
         )}
       </ScrollView>
 
-      <TabBar view={view} go={go} add={a.add} bottom={insets.bottom} />
-
       {toast ? (
-        <View style={[st.toast, { bottom: 96 + insets.bottom }]} accessibilityLiveRegion="polite">
-          <T style={st.toastT}>{toast.msg}</T>
+        <View style={[st.toast, { bottom: 84 + insets.bottom }]} accessibilityLiveRegion="polite">
+          <Text style={st.toastT}>{toast.msg}</Text>
           {toast.undo ? (
-            <Pressable onPress={() => a.undo(toast.undo!.day, toast.undo!.key)} accessibilityRole="button" hitSlop={8}>
-              <T style={st.toastB}>Undo</T>
+            <Pressable
+              onPress={() => {
+                setLogs(toast.undo!.day, toast.undo!.keys.map((k) => [k, null]));
+                setToastState(null);
+              }}
+              accessibilityRole="button"
+              hitSlop={10}
+            >
+              <Text style={st.toastB}>Undo</Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
 
-      <EntrySheet
-        form={form}
-        setForm={setForm}
-        onClose={() => setForm(null)}
+      <TabBar tab={tab} go={go} bottom={insets.bottom} />
+
+      <AddSheet
+        target={adding}
+        onClose={() => setAdding(null)}
         onSave={(item, isEdit) => {
           update((d) => {
             const base = d.sample ? blank() : d;
@@ -313,12 +327,17 @@ function Main() {
               items: isEdit ? base.items.map((x) => (x.id === item.id ? item : x)) : [...base.items, item],
             };
           });
-          setForm(null);
-          showToast({ msg: isEdit ? 'Saved' : 'Added to your plan' });
-          if (!isEdit && perm && !perm.granted) setAskOpen(true);
+          setAdding(null);
+          success();
+          showToast({ msg: isEdit ? 'Changes saved' : item.name + ' added to your plan' });
+          if (!isEdit && perm && !perm.granted) setTimeout(() => setAskOpen(true), 600);
+        }}
+        onRemove={(item) => {
+          update((d) => ({ ...d, items: d.items.filter((x) => x.id !== item.id) }));
+          setAdding(null);
+          showToast({ msg: item.name + ' removed' });
         }}
       />
-      <ReminderSheet visible={askOpen} canAsk={!perm || perm.canAsk} onEnable={m.enableReminders} onClose={() => setAskOpen(false)} />
       <PhysioSheet
         data={data}
         form={physio}
@@ -326,94 +345,71 @@ function Main() {
         onClose={() => setPhysio(null)}
         onSave={() => {
           if (!physio) return;
-          setLog(today, physio.key, { s: 'done', at: hhmm(new Date()), sets: physio.sets, pain: physio.pain, note: physio.note.trim() });
+          success();
+          setLogs(today, [[physio.key, { s: 'done', at: hhmm(new Date()), sets: physio.sets, pain: physio.pain, note: physio.note.trim() }]]);
           setPhysio(null);
-          showToast({ msg: 'Session logged' });
+          showToast({ msg: 'Session logged', undo: { day: today, keys: [physio.key] } });
         }}
       />
-      <RestoreSheet
-        key={sheet === 'restore' ? 'open' : 'closed'}
-        visible={sheet === 'restore'}
-        onClose={() => setSheet(null)}
-        onRestore={(d) => {
-          update(() => d);
-          setSheet(null);
-          go('today');
-          showToast({ msg: 'Backup restored' });
-        }}
-      />
-      <WipeSheet
-        visible={sheet === 'wipe'}
-        onClose={() => setSheet(null)}
-        onWipe={() => {
-          cancelAll().catch(() => {});
-          update(() => blank());
-          setSheet(null);
-          go('today');
-          showToast({ msg: 'Erased' });
-        }}
-      />
-
-      {loader ? <Loader onDone={() => setLoader(false)} /> : null}
+      <ReminderSheet visible={askOpen} canAsk={!perm || perm.canAsk} onEnable={m.enableReminders} onClose={() => setAskOpen(false)} />
+      {restoreOpen ? (
+        <RestoreSheet
+          visible
+          onClose={() => setRestoreOpen(false)}
+          onRestore={(d) => {
+            update(() => d);
+            setRestoreOpen(false);
+            go('today');
+            showToast({ msg: 'Backup restored' });
+          }}
+        />
+      ) : null}
     </View>
   );
 }
 
-function TabBar({ view, go, add, bottom }: { view: View_; go: (v: View_) => void; add: () => void; bottom: number }) {
-  const tab = (v: View_, label: string, icon: (c: string) => React.ReactNode) => {
-    const on = view === v;
-    return (
-      <Pressable style={st.tab} onPress={() => go(v)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label}>
-        <Svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={on ? C.signal : C.mist} strokeWidth={1.8} strokeLinecap="round">
-          {icon(on ? C.signal : C.mist)}
-        </Svg>
-        <T style={[st.tabT, on && { color: C.ice }]}>{label}</T>
-      </Pressable>
-    );
-  };
+function TabBar({ tab, go, bottom }: { tab: Tab; go: (t: Tab) => void; bottom: number }) {
+  const items: [Tab, string, IconName][] = [
+    ['today', 'Today', 'today'],
+    ['plan', 'My plan', 'plan'],
+    ['history', 'History', 'history'],
+    ['settings', 'Settings', 'settings'],
+  ];
   return (
-    <View style={[st.tabs, { paddingBottom: 10 + bottom }]} accessibilityRole="tablist">
-      {tab('today', 'Today', () => (
-        <>
-          <Circle cx={12} cy={12} r={9} />
-          <Path d="M12 7v5l3 2" />
-        </>
-      ))}
-      {tab('plan', 'Plan', () => (
-        <>
-          <Rect x={5} y={4} width={14} height={17} rx={2} />
-          <Path d="M9 9h6M9 13h6M9 17h3" />
-        </>
-      ))}
-      <View style={st.tab}>
-        <Pressable style={({ pressed }) => [st.plus, pressed && { opacity: 0.8 }]} onPress={add} accessibilityRole="button" accessibilityLabel="Add to plan">
-          <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={C.ink} strokeWidth={2.2} strokeLinecap="round">
-            <Path d="M12 5v14M5 12h14" />
-          </Svg>
-        </Pressable>
-      </View>
-      {tab('log', 'Log', () => <Path d="M4 19V9M10 19V5M16 19v-7M22 19H2" />)}
-      {tab('settings', 'More', () => (
-        <>
-          <Circle cx={12} cy={12} r={3} />
-          <Path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
-        </>
-      ))}
+    <View style={[st.tabs, { paddingBottom: Math.max(8, bottom) }]} accessibilityRole="tablist">
+      {items.map(([t, label, icon]) => {
+        const on = tab === t;
+        return (
+          <Pressable
+            key={t}
+            style={st.tab}
+            onPress={() => {
+              if (!on) tap();
+              go(t);
+            }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={label}
+          >
+            <Icon name={icon} size={24} color={on ? C.primary : C.sub} stroke={on ? 2.2 : 1.8} />
+            <Text style={[st.tabT, on && { color: C.primary, fontWeight: '700' }]}>{label}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.ink },
-  main: { paddingBottom: 28, gap: 22, maxWidth: 560, width: '100%', alignSelf: 'center' },
-  tabs: { flexDirection: 'row', alignItems: 'center', paddingTop: 8, paddingHorizontal: 10, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.ink },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 50 },
-  tabT: { color: C.mist, fontSize: 11 },
-  plus: { width: 56, height: 56, borderRadius: 18, backgroundColor: C.signal, alignItems: 'center', justifyContent: 'center' },
+  root: { flex: 1, backgroundColor: C.bg },
+  main: { gap: 18, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  tabs: { flexDirection: 'row', paddingTop: 8, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.card },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 52 },
+  tabT: { fontSize: 12, color: C.sub, fontWeight: '500' },
   toast: {
-    position: 'absolute', alignSelf: 'center', maxWidth: 420, marginHorizontal: 16, backgroundColor: C.ice, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 14,
-    flexDirection: 'row', gap: 12, alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 8 }, elevation: 8, zIndex: 30,
+    position: 'absolute', left: 20, right: 20, alignSelf: 'center', maxWidth: 480, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 18,
+    borderRadius: R.md, backgroundColor: C.toast, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 8,
   },
-  toastT: { color: C.ink, fontSize: 14, fontFamily: 'BricolageGrotesque_600SemiBold', flexShrink: 1 },
-  toastB: { color: C.cobalt, fontFamily: 'BricolageGrotesque_700Bold' },
+  toastT: { flex: 1, color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
+  toastB: { color: '#8FE3CF', fontSize: 16, fontWeight: '700' },
 });

@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "PillTime",
+    "name": "License to Pill",
     "slug": "pilltime",
     "owner": "edpark123s-team",
     "scheme": "pilltime",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#071E36",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F4F6F8",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.edwardpark.pilltime",
@@ -22,7 +22,7 @@
     "android": {
       "package": "com.edwardpark.pilltime",
       "adaptiveIcon": {
-        "backgroundColor": "#071E36",
+        "backgroundColor": "#0A7360",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -39,22 +39,29 @@
     },
     "plugins": [
       "@react-native-community/datetimepicker",
-      "expo-font",
       [
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon.png",
-          "imageWidth": 160,
+          "imageWidth": 140,
           "resizeMode": "contain",
-          "backgroundColor": "#071E36"
+          "backgroundColor": "#F4F6F8"
         }
       ],
       [
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#4C9BFF",
+          "color": "#0A7360",
           "enableRemoteNotifications": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "License to Pill uses the camera to read the name on medicine labels and exercise sheets. Photos are read on your phone and never uploaded.",
+          "photosPermission": "License to Pill reads the name from a photo of a medicine label or exercise sheet you choose. Photos are read on your phone and never uploaded.",
+          "microphonePermission": false
         }
       ]
     ],

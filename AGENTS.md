@@ -25,9 +25,10 @@ Run lint and typecheck before declaring any task done.
 
 ## Navigation & Structure
 
-- PillTime is a single-screen app with its own tab bar (Today, Plan, +, Log, More) held in `App.tsx` state, matching the original design. It does not use Expo Router.
+- License to Pill (formerly PillTime) is a single-screen app with its own tab bar (Today, My plan, History, Settings) held in `App.tsx` state. It does not use Expo Router. The look is light and plain: system font, colours in `src/theme.ts`, shared controls in `src/ui.tsx`.
+- Label scanning: `modules/text-recognizer` is a local Expo module (iOS Vision, Android ML Kit) that returns text lines from a photo; it is `null` in Expo Go, so check `SCANNER_AVAILABLE`. `src/scan.ts` turns lines into form values and is tested in `__tests__/scan.test.ts`. Native changes need a new build, not Expo Go.
 - Reminders live in `src/notify.ts`. `planReminders` is pure and tested in `__tests__/notify.test.ts`: dose times become weekly repeating notifications (one-offs where the plan changes within a week), with a fallback window mode when the iOS 64-pending limit is hit. Run `npm test` after changing it.
-- The stored data shape in `src/lib.ts` matches the PillTime web app's backup format. Keep it compatible.
+- The stored data shape in `src/lib.ts` (storage key `pilltime.v1`) matches the original web app's backup format. Keep it compatible; don't rename the key, slug (`pilltime`) or bundle id, or existing installs lose their data and Expo link.
 
 ## Building with EAS
 

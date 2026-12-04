@@ -189,3 +189,37 @@ export async function persist(d: Data) {
     await AsyncStorage.setItem(KEY, JSON.stringify(d));
   } catch {}
 }
+
+/* ---------- friendly display ---------- */
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "08:00" shown the way the phone shows times (12- or 24-hour by region). */
+export function fmtTime(t: string) {
+  const [h, m] = t.split(':').map(Number);
+  try {
+    return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return t;
+  }
+}
+/** "Thursday 4 December" */
+export const fmtLongDate = (d: Date) => WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()];
+/** "Today", "Yesterday", "Tomorrow" or "Thu 4 Dec" */
+export function fmtDay(k: string) {
+  const today = dkey(new Date());
+  if (k === today) return 'Today';
+  if (k === addDays(today, -1)) return 'Yesterday';
+  if (k === addDays(today, 1)) return 'Tomorrow';
+  const d = parseD(k);
+  return WEEKDAYS[d.getDay()].slice(0, 3) + ' ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()].slice(0, 3);
+}
+export const timesText = (n: number) => (n === 1 ? 'Once a day' : n === 2 ? 'Twice a day' : n + ' times a day');
+/** "Day 9 of 21", "Ongoing", "Starts Mon 8 Dec" or "Finished" */
+export function courseText(it: Item, k = dkey(new Date())) {
+  if (k < it.start) return 'Starts ' + fmtDay(it.start);
+  if (!it.days) return 'Ongoing';
+  const end = addDays(it.start, it.days - 1);
+  if (k > end) return 'Finished ' + fmtDay(end);
+  return 'Day ' + dayOf(it, k) + ' of ' + it.days;
+}

@@ -42,5 +42,6 @@ yarn-error.*
 
 # AltStore build output
 /build
+LicenseToPill.ipa
 PillTime.ipa
 build.package.json.bak

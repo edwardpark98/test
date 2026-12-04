@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds PillTime.ipa for installing with AltStore. Run on a Mac with Xcode:
+# Builds LicenseToPill.ipa for installing with AltStore. Run on a Mac with Xcode:
 #   npm run build:ipa
 # The .ipa is unsigned; AltStore signs it with your Apple ID when it installs it.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
-OUT="$ROOT/PillTime.ipa"
+OUT="$ROOT/LicenseToPill.ipa"
 BUILD="$ROOT/build/ios"
 
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
@@ -49,7 +49,7 @@ xcodebuild \
 APP="$BUILD/Build/Products/Release-iphoneos/$SCHEME.app"
 [[ -d "$APP" ]] || fail "The build didn't produce $SCHEME.app. Scroll up for the first 'error:' line."
 
-say "4/4  Packaging PillTime.ipa"
+say "4/4  Packaging LicenseToPill.ipa"
 STAGE="$BUILD/ipa"
 rm -rf "$STAGE" "$OUT"
 mkdir -p "$STAGE/Payload"
@@ -57,4 +57,4 @@ cp -R "$APP" "$STAGE/Payload/"
 (cd "$STAGE" && zip -qry "$OUT" Payload)
 
 say "Done: $OUT"
-echo "Next: AirDrop PillTime.ipa to your iPhone (save it to Files), then in AltStore go to My Apps and tap +."
+echo "Next: AirDrop LicenseToPill.ipa to your iPhone (save it to Files), then in AltStore go to My Apps and tap +."

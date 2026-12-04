@@ -41,7 +41,7 @@ export function setupNotifications() {
           description: 'A reminder at each dose or physio time in your plan',
           importance: AndroidImportance.MAX,
           vibrationPattern: [0, 300, 200, 300],
-          lightColor: '#4C9BFF',
+          lightColor: '#0A7360',
           sound: 'default',
           lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
         });
@@ -115,7 +115,7 @@ function content(d: Data, day: string, time: string, doses: Dose[], kind: Remind
     data,
     sound: 'default',
     categoryIdentifier: physioOnly ? CAT_PHYSIO : CAT_MED,
-    color: '#4C9BFF',
+    color: '#0A7360',
     interruptionLevel: 'timeSensitive', // breaks through Focus on iOS (needs the entitlement in app.json)
   };
 }
@@ -295,7 +295,7 @@ async function doReschedule(d: Data): Promise<ScheduleResult> {
       content:
         p.kind === 'nudge'
           ? {
-              title: 'Open PillTime to keep reminders coming',
+              title: 'Open License to Pill to keep reminders coming',
               body: 'Your next reminders are scheduled when you open the app.',
               data: { day: p.day, keys: [], time: p.time, kind: 'nudge' } satisfies ReminderData,
               sound: 'default',
@@ -321,7 +321,7 @@ export async function snooze(d: Data, data: ReminderData) {
 export async function sendTest() {
   await setupNotifications();
   await Notifications.scheduleNotificationAsync({
-    content: { title: 'PillTime test reminder', body: 'Reminders are working on this phone.', sound: 'default' },
+    content: { title: 'License to Pill test reminder', body: 'Reminders are working on this phone.', sound: 'default' },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 5, channelId: CHANNEL },
   });
 }

@@ -1,6 +1,6 @@
-# Builds PillTime.ipa on a GitHub-hosted Mac, for installing with AltStore.
+# Builds LicenseToPill.ipa on a GitHub-hosted Mac, for installing with AltStore.
 # Run it from GitHub: Actions -> "Build iPhone app (AltStore)" -> Run workflow.
-# The .ipa is attached to the run as the "PillTime-ipa" download (a .zip holding PillTime.ipa).
+# The .ipa is attached to the run as the "LicenseToPill-ipa" download (a .zip holding LicenseToPill.ipa).
 name: Build iPhone app (AltStore)
 
 on:
@@ -32,12 +32,12 @@ jobs:
           node -v
           pod --version
 
-      - name: Build PillTime.ipa
+      - name: Build LicenseToPill.ipa
         run: npm run build:ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PillTime-ipa
-          path: PillTime.ipa
+          name: LicenseToPill-ipa
+          path: LicenseToPill.ipa
           retention-days: 30
           if-no-files-found: error

@@ -1,255 +1,240 @@
-import React from 'react';
-import { StyleSheet, Switch, TextInput, View, useWindowDimensions } from 'react-native';
-import { Dial } from './Dial';
+import React, { useState } from 'react';
+import { StyleSheet, Switch, TextInput, View } from 'react-native';
 import {
-  activeOn, addDays, adherence, Data, DAYS, dayOf, dkey, doseLine, dosesFor, fmtShort, hhmm, Item, MONTHS, parseD, settingsOf,
+  activeOn, addDays, adherence, courseText, Data, dkey, Dose, doseLine, dosesFor, fmtDay, fmtLongDate, fmtTime, Item, LogEntry, parseD,
+  settingsOf, timesText,
 } from './lib';
 import { PermState, ScheduleResult } from './notify';
-import { C, F } from './theme';
-import { Btn, Chip, Eyebrow, Mono, s, T } from './ui';
+import { C, R } from './theme';
+import { Banner, Button, Card, H2, H3, Icon, Label, Progress, SectionHeader, Small, Sub, T, Title } from './ui';
 
 export type Actions = {
   add: () => void;
   take: (key: string) => void;
+  takeAll: (keys: string[]) => void;
   skip: (key: string) => void;
   undo: (day: string, key: string) => void;
   logPhysio: (key: string) => void;
   clearSample: () => void;
   edit: (it: Item) => void;
-  remove: (id: string) => void;
 };
-
-/* ---------- Today ---------- */
 export type Alert = { msg: string; label: string; onPress: () => void } | null;
 
+/* ---------- Today ---------- */
+function DoseCard({ d, due, a }: { d: Dose; due: boolean; a: Actions }) {
+  const it = d.item;
+  const physio = it.type === 'physio';
+  return (
+    <Card style={[due && s.dueCard]}>
+      <View style={s.doseTop}>
+        <View style={[s.timePill, due && { backgroundColor: C.primary }]}>
+          <T style={[s.timeT, due && { color: C.onPrimary }]}>{fmtTime(d.time)}</T>
+        </View>
+        {physio ? (
+          <View style={s.kind}>
+            <Icon name="exercise" size={16} color={C.primaryDark} />
+            <Small style={{ color: C.primaryDark, fontWeight: '600' }}>Exercise</Small>
+          </View>
+        ) : null}
+      </View>
+      <View style={{ gap: 2 }}>
+        <H3 style={{ fontSize: 19 }}>{it.name}</H3>
+        <Sub>{doseLine(it)}</Sub>
+        {it.notes ? <Small>{it.notes}</Small> : null}
+      </View>
+      <View style={s.doseActs}>
+        <Button label="Skip" variant="secondary" size="sm" onPress={() => a.skip(d.key)} accessibilityLabel={'Skip ' + it.name} style={{ flex: 1 }} />
+        <Button
+          label={physio ? 'Log session' : 'Take'}
+          icon={physio ? undefined : 'check'}
+          variant={due ? 'primary' : 'secondary'}
+          size="sm"
+          onPress={() => (physio ? a.logPhysio(d.key) : a.take(d.key))}
+          accessibilityLabel={(physio ? 'Log ' : 'Take ') + it.name}
+          style={{ flex: 2 }}
+          haptic={false}
+        />
+      </View>
+    </Card>
+  );
+}
+
+function DoneRow({ d, l, day, a }: { d: Dose; l: LogEntry; day: string; a: Actions }) {
+  const skipped = l.s === 'skipped';
+  const detail = l.pain != null ? (l.sets != null ? l.sets + ' sets · ' : '') + 'pain ' + l.pain + '/10' : '';
+  return (
+    <View style={s.doneRow}>
+      <View style={[s.doneDot, { backgroundColor: skipped ? '#EEF1F4' : C.doneSoft }]}>
+        <Icon name={skipped ? 'close' : 'check'} size={16} color={skipped ? C.skip : C.done} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <T style={{ fontWeight: '600' }}>{d.item.name}</T>
+        <Small>
+          {(skipped ? 'Skipped' : d.item.type === 'physio' ? 'Done' : 'Taken') + (l.at ? ' at ' + fmtTime(l.at) : '') + (detail ? ' · ' + detail : '')}
+        </Small>
+      </View>
+      <Button label="Undo" variant="ghost" size="sm" onPress={() => a.undo(day, d.key)} accessibilityLabel={'Undo ' + d.item.name} />
+    </View>
+  );
+}
+
 export function Today({ data, a, now, alert }: { data: Data; a: Actions; now: Date; alert?: Alert }) {
-  const { width } = useWindowDimensions();
+  const [showDone, setShowDone] = useState(false);
   const k = dkey(now);
   const nm = now.getHours() * 60 + now.getMinutes();
   const doses = dosesFor(data, k);
   const log = data.logs[k] || {};
-  const greet = now.getHours() < 12 ? 'Morning' : now.getHours() < 18 ? 'Afternoon' : 'Evening';
-
-  const header = (
-    <>
-      {alert ? (
-        <View style={st.alert} accessibilityRole="alert">
-          <T style={st.alertT}>{alert.msg}</T>
-          <Btn kind="take" label={alert.label} onPress={alert.onPress} />
-        </View>
-      ) : null}
-      {data.sample ? (
-        <View style={st.banner}>
-          <T style={st.bannerT}>Sample plan, to show how it works.</T>
-          <Btn kind="link" label="Start my own plan" onPress={a.clearSample} />
-        </View>
-      ) : null}
-      <View style={s.head}>
-        <View style={s.stack}>
-          <Eyebrow>{DAYS[now.getDay()] + ' ' + now.getDate() + ' ' + MONTHS[now.getMonth()] + ' · ' + hhmm(now)}</Eyebrow>
-          <T style={s.h1}>{greet + (data.name ? ', ' + data.name : '')}</T>
-        </View>
-        <Chip>PILLTIME</Chip>
-      </View>
-    </>
-  );
-
-  if (!doses.length) {
-    return (
-      <>
-        {header}
-        <View style={s.empty}>
-          <Eyebrow>NOTHING SCHEDULED TODAY</Eyebrow>
-          <T style={s.h2}>Add your first medicine or exercise</T>
-          <T style={s.emptyP}>Enter it exactly as it appears on your prescription label. Reminders and logging follow from there.</T>
-          <Btn kind="primary" label="Add to plan" onPress={a.add} />
-        </View>
-      </>
-    );
-  }
-
-  const pend = doses.filter((d) => !log[d.key]);
-  const nx = pend.find((d) => d.m >= nm);
-  const over = pend.filter((d) => d.m < nm);
-  let c: { l: string; n: string; d: string; e: string };
-  if (over.length) {
-    const d0 = over[0];
-    c = { l: 'DUE · ' + d0.time, n: d0.item.name, d: doseLine(d0.item), e: over.length > 1 ? over.length + ' due now' : 'due now' };
-  } else if (nx) {
-    const diff = nx.m - nm;
-    c = { l: 'NEXT · ' + nx.time, n: nx.item.name, d: doseLine(nx.item), e: 'in ' + (diff >= 60 ? Math.floor(diff / 60) + ' h ' + (diff % 60) + ' min' : diff + ' min') };
-  } else c = { l: 'TODAY', n: 'All logged', d: 'Nothing left today', e: 'see you tomorrow' };
-
-  const tk = doses.filter((d) => log[d.key] && log[d.key].s !== 'skipped').length;
-  const wk = adherence(data, 7);
-  const dial = Math.min(300, width * 0.78);
+  const greet = now.getHours() < 12 ? 'Good morning' : now.getHours() < 18 ? 'Good afternoon' : 'Good evening';
+  const due = doses.filter((d) => !log[d.key] && d.m <= nm);
+  const later = doses.filter((d) => !log[d.key] && d.m > nm);
+  const done = doses.filter((d) => log[d.key]);
+  const taken = done.filter((d) => log[d.key].s !== 'skipped').length;
+  const dueMeds = due.filter((d) => d.item.type === 'med');
 
   return (
     <>
-      {header}
-      <View style={{ width: dial, height: dial, alignSelf: 'center' }}>
-        <Dial doses={doses} log={log} nowM={nm} size={dial} />
-        <View style={[st.centre, { top: dial * 0.26, bottom: dial * 0.26, left: dial * 0.26, right: dial * 0.26 }]}>
-          <Eyebrow style={{ textAlign: 'center' }}>{c.l}</Eyebrow>
-          <T style={[st.cNm, { fontSize: Math.max(18, Math.min(24, width * 0.056)) }]} numberOfLines={2} adjustsFontSizeToFit>
-            {c.n}
-          </T>
-          <T style={st.cDs} numberOfLines={2}>{c.d}</T>
-          <Mono style={st.cEta}>{c.e}</Mono>
+      <View style={s.header}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Sub>{fmtLongDate(now)}</Sub>
+          <Title>{greet + (data.name ? ', ' + data.name : '')}</Title>
         </View>
+        <Button label="Add" icon="plus" size="sm" onPress={a.add} accessibilityLabel="Add a medicine or exercise" />
       </View>
-      <View style={{ gap: 8 }}>
-        <View style={st.progRow}>
-          <Mono style={st.progT}>{tk + ' OF ' + doses.length + ' DONE'}</Mono>
-          <Mono style={st.progT}>{'LAST 7 DAYS · ' + (wk == null ? '—' : wk + '%')}</Mono>
-        </View>
-        <View style={st.segs}>
-          {doses.map((d) => {
-            const l = log[d.key];
-            return <View key={d.key} style={[st.seg, l && (l.s === 'skipped' ? st.segSkip : st.segOn)]} />;
-          })}
-        </View>
-      </View>
-      <View>
-        <Eyebrow style={{ paddingBottom: 8 }}>SCHEDULE</Eyebrow>
-        {doses.map((d) => {
-          const l = log[d.key];
-          const it = d.item;
-          const due = !l && d.m <= nm;
-          let sub = doseLine(it) + (it.notes ? ' · ' + it.notes : '');
-          if (l && l.pain != null) sub = (l.sets != null ? l.sets + ' sets · ' : '') + 'pain ' + l.pain + '/10' + (l.note ? ' · ' + l.note : '');
-          return (
-            <View key={d.key} style={st.dose}>
-              <View style={{ width: 54 }}>
-                <Mono style={[st.doseT, due && { color: C.signal }]}>{d.time}</Mono>
-                {due ? <Mono style={st.dueT}>DUE</Mono> : null}
+
+      {alert ? <Banner tone="danger" title="Reminders are off" text={alert.msg} action={{ label: alert.label, onPress: alert.onPress }} /> : null}
+      {data.sample ? (
+        <Banner tone="info" title="This is an example plan" text="Have a look around, then add your own medicines." action={{ label: 'Start mine', onPress: a.clearSample }} />
+      ) : null}
+
+      {!doses.length ? (
+        <Card style={{ alignItems: 'flex-start', gap: 14, paddingVertical: 24 }}>
+          <View style={s.bigIcon}>
+            <Icon name="pill" size={30} color={C.primary} />
+          </View>
+          <H2>Nothing to take today</H2>
+          <Sub>Add a medicine or exercise and License to Pill will remind you when it’s time.</Sub>
+          <Button label="Add a medicine or exercise" icon="plus" onPress={a.add} full />
+        </Card>
+      ) : (
+        <>
+          <Card>
+            <View style={s.summaryTop}>
+              <View style={{ flex: 1 }}>
+                <H2>{taken + ' of ' + doses.length + ' done'}</H2>
+                <Sub>
+                  {due.length
+                    ? due.length === 1
+                      ? '1 due now'
+                      : due.length + ' due now'
+                    : later.length
+                      ? 'Next: ' + later[0].item.name + ' at ' + fmtTime(later[0].time)
+                      : 'All done for today. Nice work.'}
+                </Sub>
               </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <T style={[st.doseNm, l && st.doseDone]}>
-                  {it.type === 'physio' ? <Mono style={st.kind}>PHYSIO </Mono> : null}
-                  {it.name}
-                </T>
-                <T style={st.doseSub}>{sub}</T>
-              </View>
-              <View style={st.acts}>
-                {l ? (
-                  <Btn
-                    kind={l.s === 'skipped' ? 'skipped' : 'state'}
-                    label={l.s === 'skipped' ? 'Skipped' : it.type === 'physio' ? 'Done' : 'Taken'}
-                    small={(l.at || '') + ' · undo'}
-                    accessibilityLabel={'Undo ' + it.name + ' at ' + d.time}
-                    onPress={() => a.undo(k, d.key)}
-                  />
-                ) : (
-                  <>
-                    <Btn kind="ghost" label="Skip" onPress={() => a.skip(d.key)} />
-                    <Btn
-                      kind="take"
-                      label={it.type === 'physio' ? 'Log' : 'Take'}
-                      onPress={() => (it.type === 'physio' ? a.logPhysio(d.key) : a.take(d.key))}
-                    />
-                  </>
-                )}
-              </View>
+              <AdherenceBadge data={data} />
             </View>
-          );
-        })}
-      </View>
-      <T style={s.foot}>Follow your pharmacy label and your clinician’s advice if anything here differs.</T>
+            <Progress value={doses.length ? done.length / doses.length : 0} />
+          </Card>
+
+          {due.length ? (
+            <View style={s.group}>
+              <SectionHeader
+                title="Due now"
+                right={dueMeds.length > 1 ? <Button label={'Take all ' + dueMeds.length} variant="ghost" size="sm" onPress={() => a.takeAll(dueMeds.map((d) => d.key))} haptic={false} /> : undefined}
+              />
+              {due.map((d) => <DoseCard key={d.key} d={d} due a={a} />)}
+            </View>
+          ) : null}
+
+          {later.length ? (
+            <View style={s.group}>
+              <SectionHeader title="Later today" />
+              {later.map((d) => <DoseCard key={d.key} d={d} due={false} a={a} />)}
+            </View>
+          ) : null}
+
+          {done.length ? (
+            <View style={s.group}>
+              <SectionHeader
+                title={'Done (' + done.length + ')'}
+                right={<Button label={showDone ? 'Hide' : 'Show'} variant="ghost" size="sm" onPress={() => setShowDone((v) => !v)} />}
+              />
+              {showDone ? <Card style={{ gap: 0, paddingVertical: 4 }}>{done.map((d) => <DoneRow key={d.key} d={d} l={log[d.key]} day={k} a={a} />)}</Card> : null}
+            </View>
+          ) : null}
+        </>
+      )}
+      <Small style={{ textAlign: 'center', marginTop: 8 }}>Always follow your pharmacy label and your clinician’s advice.</Small>
     </>
   );
 }
 
-/* ---------- Plan ---------- */
-export function Plan({ data, a, confirmDel, setConfirmDel }: { data: Data; a: Actions; confirmDel: string | null; setConfirmDel: (id: string | null) => void }) {
-  const k = dkey(new Date());
-  const head = (
-    <View style={s.head}>
-      <View style={s.stack}>
-        <Eyebrow>YOUR PLAN</Eyebrow>
-        <T style={s.h1}>What you take and do</T>
-      </View>
+function AdherenceBadge({ data }: { data: Data }) {
+  const wk = adherence(data, 7);
+  if (wk == null) return null;
+  return (
+    <View style={s.badge} accessibilityLabel={'Last 7 days: ' + wk + ' percent done'}>
+      <T style={{ fontSize: 20, fontWeight: '700', color: C.primaryDark }}>{wk}%</T>
+      <Small style={{ color: C.primaryDark }}>last 7 days</Small>
     </View>
   );
-  if (!data.items.length) {
-    return (
-      <>
-        {head}
-        <View style={s.empty}>
-          <T style={s.h2}>Your plan is empty</T>
-          <T style={s.emptyP}>Add each medicine and exercise from your discharge letter or prescription.</T>
-          <Btn kind="primary" label="Add to plan" onPress={a.add} />
-        </View>
-      </>
-    );
-  }
+}
+
+/* ---------- My plan ---------- */
+export function Plan({ data, a }: { data: Data; a: Actions }) {
+  const k = dkey(new Date());
+  const current = data.items.filter((it) => !it.days || addDays(it.start, it.days - 1) >= k);
+  const finished = data.items.filter((it) => !current.includes(it));
+  const group = (title: string, its: Item[]) =>
+    its.length ? (
+      <View style={s.group} key={title}>
+        <SectionHeader title={title} />
+        {its.map((it) => (
+          <Card key={it.id} onPress={() => a.edit(it)} accessibilityLabel={'Edit ' + it.name}>
+            <View style={s.planRow}>
+              <View style={s.bigIconSm}>
+                <Icon name={it.type === 'physio' ? 'exercise' : 'pill'} size={22} color={C.primary} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <H3 style={{ fontSize: 18 }}>{it.name}</H3>
+                <Sub>{doseLine(it)}</Sub>
+                <Sub>{timesText(it.times.length) + ' · ' + it.times.map(fmtTime).join(', ')}</Sub>
+                <Small style={{ marginTop: 2, color: activeOn(it, k) ? C.primaryDark : C.sub, fontWeight: '600' }}>{courseText(it, k)}</Small>
+              </View>
+              <Icon name="chevron" size={20} color={C.sub} />
+            </View>
+          </Card>
+        ))}
+      </View>
+    ) : null;
   return (
     <>
-      {head}
-      {(
-        [
-          ['med', 'MEDICATION'],
-          ['physio', 'PHYSIO'],
-        ] as const
-      ).map(([type, label]) => {
-        const its = data.items.filter((i) => i.type === type);
-        if (!its.length) return null;
-        return (
-          <View key={type} style={{ gap: 10 }}>
-            <Eyebrow>{label}</Eyebrow>
-            {its.map((it) => {
-              const end = it.days ? addDays(it.start, it.days - 1) : null;
-              const act = activeOn(it, k);
-              const fut = k < it.start;
-              const status = fut
-                ? 'Starts ' + fmtShort(it.start)
-                : !act
-                  ? 'Finished ' + fmtShort(end!)
-                  : it.days
-                    ? 'Day ' + dayOf(it, k) + ' of ' + it.days + ' · ends ' + fmtShort(end!)
-                    : 'Ongoing';
-              const extra = [it.notes, it.type === 'med' && it.prescriber ? 'Prescribed by ' + it.prescriber : ''].filter(Boolean).join(' · ');
-              return (
-                <View key={it.id} style={s.card}>
-                  <View style={[st.cardTop, { flexWrap: 'wrap' }]}>
-                    <View style={{ gap: 4, flexGrow: 1, flexShrink: 1, flexBasis: 160 }}>
-                      <T style={st.cardNm}>{it.name}</T>
-                      <T style={st.cardSub}>{doseLine(it) + ' · ' + it.times.length + '× a day'}</T>
-                    </View>
-                    <Chip>{status.toUpperCase()}</Chip>
-                  </View>
-                  <View style={st.times}>
-                    {it.times.map((t) => (
-                      <View key={t} style={st.timeChip}>
-                        <Mono style={{ color: C.ice }}>{t}</Mono>
-                      </View>
-                    ))}
-                  </View>
-                  {extra ? <T style={st.cardSub}>{extra}</T> : null}
-                  {confirmDel === it.id ? (
-                    <View style={st.row}>
-                      <T style={{ fontSize: 14, flexBasis: '100%' }}>{'Remove ' + it.name + ' and its reminders?'}</T>
-                      <Btn kind="danger" label="Remove" onPress={() => a.remove(it.id)} />
-                      <Btn kind="out" label="Keep" onPress={() => setConfirmDel(null)} />
-                    </View>
-                  ) : (
-                    <View style={st.row}>
-                      <Btn kind="out" label="Edit" onPress={() => a.edit(it)} />
-                      <Btn kind="out" label="Remove" onPress={() => setConfirmDel(it.id)} />
-                    </View>
-                  )}
-                </View>
-              );
-            })}
-          </View>
-        );
-      })}
+      <View style={s.header}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Title>My plan</Title>
+          <Sub>Tap anything to change or remove it.</Sub>
+        </View>
+        <Button label="Add" icon="plus" size="sm" onPress={a.add} accessibilityLabel="Add a medicine or exercise" />
+      </View>
+      {!data.items.length ? (
+        <Card style={{ alignItems: 'flex-start', gap: 14, paddingVertical: 24 }}>
+          <H2>Your plan is empty</H2>
+          <Sub>Scan a medicine box, pharmacy label or exercise sheet, or type it in.</Sub>
+          <Button label="Add a medicine or exercise" icon="plus" onPress={a.add} full />
+        </Card>
+      ) : (
+        <>
+          {group('Medicines', current.filter((i) => i.type === 'med'))}
+          {group('Exercises', current.filter((i) => i.type === 'physio'))}
+          {group('Finished', finished)}
+        </>
+      )}
     </>
   );
 }
 
-/* ---------- Log ---------- */
-export function Log({ data }: { data: Data }) {
+/* ---------- History ---------- */
+export function History({ data }: { data: Data }) {
   const t = dkey(new Date());
   const bars = [];
   for (let i = 13; i >= 0; i--) {
@@ -258,71 +243,77 @@ export function Log({ data }: { data: Data }) {
     const lg = data.logs[k] || {};
     const n = ds.length;
     const tk = ds.filter((d) => lg[d.key] && lg[d.key].s !== 'skipped').length;
-    const p = n ? tk / n : 0;
-    bars.push({ k, n, h: n ? Math.max(3, p * 100) : 3, today: i === 0, lbl: i === 0 ? 'T' : DAYS[parseD(k).getDay()].charAt(0) });
+    bars.push({ k, n, tk, p: n ? tk / n : 0, today: i === 0 });
   }
   const a7 = adherence(data, 7);
   const a14 = adherence(data, 14);
   const days = [];
   for (let j = 0; j < 14; j++) {
     const dk = addDays(t, -j);
-    const lg2 = data.logs[dk];
-    if (!lg2) continue;
-    const ks = Object.keys(lg2);
-    if (!ks.length) continue;
-    const dd = parseD(dk);
-    const entries = ks
+    const lg = data.logs[dk];
+    if (!lg || !Object.keys(lg).length) continue;
+    const entries = Object.keys(lg)
       .map((key) => {
-        const p = key.split('@');
-        return { key, t: p[1], it: data.items.find((x) => x.id === p[0]), l: lg2[key] };
+        const [id, time] = key.split('@');
+        return { key, time, it: data.items.find((x) => x.id === id), l: lg[key] };
       })
-      .sort((x, y) => (x.t < y.t ? -1 : 1));
+      .sort((x, y) => (x.time < y.time ? -1 : 1));
     days.push(
-      <View key={dk} style={{ gap: 2 }}>
-        <Mono style={st.dayH}>{j === 0 ? 'TODAY' : DAYS[dd.getDay()] + ' ' + dd.getDate() + ' ' + MONTHS[dd.getMonth()]}</Mono>
-        {entries.map((e) => (
-          <View key={e.key} style={st.entry}>
-            <Mono style={{ width: 54 }}>{e.t}</Mono>
-            <T style={{ flex: 1, fontSize: 14 }}>{(e.it ? e.it.name : 'Removed item') + (e.l.pain != null ? ' · pain ' + e.l.pain + '/10' : '')}</T>
-            <Mono style={{ fontSize: 11, color: e.l.s === 'skipped' ? C.mist : C.signal }}>{e.l.s === 'skipped' ? 'SKIPPED' : 'DONE ' + (e.l.at || '')}</Mono>
-          </View>
-        ))}
+      <View key={dk} style={s.group}>
+        <Label>{fmtDay(dk).toUpperCase()}</Label>
+        <Card style={{ gap: 0, paddingVertical: 4 }}>
+          {entries.map((e, i) => {
+            const skipped = e.l.s === 'skipped';
+            return (
+              <View key={e.key} style={[s.histRow, i > 0 && s.rowLine]}>
+                <Small style={{ width: 72, fontWeight: '600' }}>{fmtTime(e.time)}</Small>
+                <T style={{ flex: 1 }}>{(e.it ? e.it.name : 'Removed item') + (e.l.pain != null ? ' · pain ' + e.l.pain + '/10' : '')}</T>
+                <Small style={{ color: skipped ? C.skip : C.done, fontWeight: '600' }}>{skipped ? 'Skipped' : 'Done'}</Small>
+              </View>
+            );
+          })}
+        </Card>
       </View>,
     );
   }
   return (
     <>
-      <View style={s.head}>
-        <View style={s.stack}>
-          <Eyebrow>HISTORY</Eyebrow>
-          <T style={s.h1}>How it’s going</T>
-        </View>
+      <View style={{ gap: 4 }}>
+        <Title>History</Title>
+        <Sub>How you’ve been getting on.</Sub>
       </View>
-      <View style={s.card}>
-        <View style={st.cardTop}>
-          <Eyebrow style={{ flex: 1 }}>DOSES DONE, LAST 14 DAYS</Eyebrow>
-          <Chip>{'7D ' + (a7 == null ? '—' : a7 + '%') + ' · 14D ' + (a14 == null ? '—' : a14 + '%')}</Chip>
-        </View>
-        <View style={st.bars} accessibilityLabel="Share of scheduled doses done each day for the last 14 days">
+      <View style={s.stats}>
+        <Card style={{ flex: 1, gap: 2 }}>
+          <T style={s.statNum}>{a7 == null ? '–' : a7 + '%'}</T>
+          <Small>done, last 7 days</Small>
+        </Card>
+        <Card style={{ flex: 1, gap: 2 }}>
+          <T style={s.statNum}>{a14 == null ? '–' : a14 + '%'}</T>
+          <Small>done, last 14 days</Small>
+        </Card>
+      </View>
+      <Card>
+        <H3>Last 14 days</H3>
+        <View style={s.bars}>
           {bars.map((b) => (
-            <View key={b.k} style={st.barCol}>
-              <View style={[st.bar, { height: `${b.h}%` }, !b.n ? st.barNone : b.today ? st.barToday : null]} />
+            <View key={b.k} style={s.barCol} accessible accessibilityLabel={fmtDay(b.k) + ': ' + (b.n ? b.tk + ' of ' + b.n + ' done' : 'nothing scheduled')}>
+              <View style={[s.bar, { height: `${b.n ? Math.max(4, b.p * 100) : 4}%`, backgroundColor: !b.n ? C.line : b.today ? C.primaryDark : C.primary }]} />
             </View>
           ))}
         </View>
-        <View style={st.barLbl}>
+        <View style={s.barLbls}>
           {bars.map((b) => (
-            <Mono key={b.k} style={st.barLblT}>{b.lbl}</Mono>
+            <Small key={b.k} style={s.barLbl}>{b.today ? 'T' : ['S', 'M', 'T', 'W', 'T', 'F', 'S'][parseD(b.k).getDay()]}</Small>
           ))}
         </View>
-      </View>
-      {days.length ? days : <T style={s.foot}>Nothing logged yet. Tap Take on the Today screen and it appears here.</T>}
+      </Card>
+      {days.length ? days : <Sub>Nothing logged yet. When you tap Take on the Today screen, it shows up here.</Sub>}
     </>
   );
 }
 
-/* ---------- More ---------- */
-export type MoreActions = {
+/* ---------- Settings ---------- */
+export type SettingsActions = {
   setName: (n: string) => void;
   enableReminders: () => void;
   allowExact: () => void;
@@ -332,151 +323,132 @@ export type MoreActions = {
   restore: () => void;
   wipe: () => void;
 };
-export function More({ data, m, perm, sched }: { data: Data; m: MoreActions; perm: PermState | null; sched: ScheduleResult | null }) {
-  const nag = settingsOf(data).nag;
+function dayWord(k: string) {
+  const f = fmtDay(k);
+  return f === 'Today' || f === 'Tomorrow' ? f.toLowerCase() : 'on ' + f;
+}
+function Row({ title, text, right, last }: { title: string; text?: string; right?: React.ReactNode; last?: boolean }) {
+  return (
+    <View style={[s.setRow, !last && s.rowLine]}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T style={{ fontWeight: '600' }}>{title}</T>
+        {text ? <Small>{text}</Small> : null}
+      </View>
+      {right}
+    </View>
+  );
+}
+export function Settings({ data, m, perm, sched, version }: { data: Data; m: SettingsActions; perm: PermState | null; sched: ScheduleResult | null; version: string }) {
+  const [name, setName] = useState(data.name);
   const next = sched?.next;
-  const nextTxt = next
-    ? (next.day === dkey(new Date()) ? 'today' : next.day === addDays(dkey(new Date()), 1) ? 'tomorrow' : fmtShort(next.day)) +
-      ' at ' + next.time + ' · ' + next.doses.map((d) => d.item.name).join(', ')
-    : null;
+  const reminderText = !perm
+    ? 'Checking…'
+    : data.sample
+      ? 'Reminders start when you add your own medicines.'
+      : !perm.granted
+        ? 'Off. Turn on to get a notification at each dose time, even when the app is closed.'
+        : next
+          ? 'On. Next: ' + next.doses.map((d) => d.item.name).join(', ') + ', ' + dayWord(next.day) + ' at ' + fmtTime(next.time) + '.'
+          : 'On. Nothing coming up in your plan.';
   return (
     <>
-      <View style={s.head}>
-        <View style={s.stack}>
-          <Eyebrow>MORE</Eyebrow>
-          <T style={s.h1}>Reminders and backup</T>
-        </View>
-      </View>
-      <View style={{ gap: 10 }}>
-        <View style={{ gap: 8 }}>
-          <Eyebrow>YOUR FIRST NAME (FOR THE GREETING)</Eyebrow>
+      <Title>Settings</Title>
+
+      <View style={s.group}>
+        <Label>YOUR NAME</Label>
+        <Card style={{ paddingVertical: 4 }}>
           <TextInput
-            style={st.nameInp}
-            defaultValue={data.name}
-            onChangeText={(v) => m.setName(v.trim())}
-            placeholder="Optional"
-            placeholderTextColor={C.mist}
+            value={name}
+            onChangeText={setName}
+            onEndEditing={() => m.setName(name.trim())}
+            onBlur={() => m.setName(name.trim())}
+            placeholder="First name, for the greeting (optional)"
+            placeholderTextColor={C.placeholder}
             autoComplete="given-name"
             textContentType="givenName"
+            returnKeyType="done"
+            style={s.nameInput}
+            accessibilityLabel="Your first name"
           />
-        </View>
-
-        <View style={st.setrow}>
-          <View style={{ flex: 1 }}>
-            <T style={st.strong}>Phone reminders</T>
-            <T style={st.setP}>
-              {!perm
-                ? 'Checking…'
-                : data.sample
-                  ? 'Off while the sample plan is showing. Reminders start when you add your own medicine.'
-                  : !perm.granted
-                    ? 'A notification at each dose time, even when PillTime is closed. Tap Turn on and allow notifications.'
-                    : !nextTxt
-                      ? 'On. Nothing left to remind you about in your plan.'
-                      : 'On. Next reminder ' + nextTxt + '.' +
-                        (sched?.mode === 'weekly'
-                          ? ' Reminders repeat weekly, so they keep coming even if you don’t open the app.'
-                          : sched?.mode === 'window' && sched.until
-                            ? ' Your plan is busy, so reminders are set up to ' + fmtShort(dkey(sched.until)) + '; open PillTime before then.'
-                            : '')}
-            </T>
-          </View>
-          {data.sample ? null : perm && !perm.granted ? (
-            <Btn kind="out" label={perm.canAsk ? 'Turn on' : 'Settings'} onPress={m.enableReminders} />
-          ) : perm?.granted ? (
-            <Btn kind="out" label="Test" onPress={m.test} />
-          ) : null}
-        </View>
-
-        {perm?.granted && !perm.exact ? (
-          <View style={st.setrow}>
-            <View style={{ flex: 1 }}>
-              <T style={st.strong}>Exact timing</T>
-              <T style={st.setP}>Android may deliver reminders a few minutes late until you allow alarms and reminders for PillTime.</T>
-            </View>
-            <Btn kind="out" label="Allow" onPress={m.allowExact} />
-          </View>
-        ) : null}
-
-        <View style={st.setrow}>
-          <View style={{ flex: 1 }}>
-            <T style={st.strong}>Remind again if not logged</T>
-            <T style={st.setP}>A second reminder 30 minutes later if you haven’t tapped Taken or Skip.</T>
-          </View>
-          <Switch value={nag} onValueChange={m.setNag} trackColor={{ true: C.signal, false: C.lineStrong }} thumbColor={C.ice} />
-        </View>
-
-        <View style={st.setrow}>
-          <View style={{ flex: 1 }}>
-            <T style={st.strong}>Back up</T>
-            <T style={st.setP}>Your plan and log live only on this phone. Save a copy now and then.</T>
-          </View>
-          <Btn kind="out" label="Back up" onPress={m.backup} />
-        </View>
-        <View style={st.setrow}>
-          <View style={{ flex: 1 }}>
-            <T style={st.strong}>Restore</T>
-            <T style={st.setP}>Load a backup you saved earlier, including one from the PillTime web app. This replaces what is here.</T>
-          </View>
-          <Btn kind="out" label="Restore" onPress={m.restore} />
-        </View>
-        <View style={st.setrow}>
-          <View style={{ flex: 1 }}>
-            <T style={st.strong}>Erase everything</T>
-            <T style={st.setP}>Removes your plan, history and reminders from this phone.</T>
-          </View>
-          <Btn kind="out" label="Erase" onPress={m.wipe} />
-        </View>
+        </Card>
       </View>
-      <T style={s.foot}>
-        PillTime shows the schedule you enter, reminds you, and records what you did. It does not recommend or change treatment. Medicine names follow the NHS
-        Dictionary of Medicines and Devices (dm+d). Contains public sector information licensed under the Open Government Licence v3.0.
-      </T>
+
+      <View style={s.group}>
+        <Label>REMINDERS</Label>
+        <Card style={{ gap: 0, paddingVertical: 4 }}>
+          <Row
+            title="Phone reminders"
+            text={reminderText}
+            right={
+              data.sample ? null : perm && !perm.granted ? (
+                <Button label={perm.canAsk ? 'Turn on' : 'Settings'} size="sm" onPress={m.enableReminders} />
+              ) : perm?.granted ? (
+                <Button label="Test" variant="secondary" size="sm" onPress={m.test} />
+              ) : null
+            }
+          />
+          {perm?.granted && !perm.exact ? (
+            <Row title="Exact timing" text="Your phone may deliver reminders a few minutes late until you allow alarms and reminders." right={<Button label="Allow" size="sm" onPress={m.allowExact} />} />
+          ) : null}
+          <Row
+            title="Remind me again"
+            text="A second reminder 30 minutes later if you haven't tapped Take or Skip."
+            right={<Switch value={settingsOf(data).nag} onValueChange={m.setNag} trackColor={{ true: C.primary, false: C.lineStrong }} accessibilityLabel="Remind me again" />}
+            last
+          />
+        </Card>
+        {sched?.mode === 'window' && sched.until ? (
+          <Small>Your plan is busy, so reminders are set up to {fmtDay(dkey(sched.until))}. Open the app before then to schedule more.</Small>
+        ) : null}
+      </View>
+
+      <View style={s.group}>
+        <Label>YOUR DATA</Label>
+        <Card style={{ gap: 0, paddingVertical: 4 }}>
+          <Row title="Back up" text="Your plan and history are stored only on this phone. Save a copy now and then." right={<Button label="Back up" variant="secondary" size="sm" onPress={m.backup} />} />
+          <Row title="Restore" text="Load a backup. This replaces what's here." right={<Button label="Restore" variant="secondary" size="sm" onPress={m.restore} />} />
+          <Row title="Erase everything" text="Removes your plan, history and reminders from this phone." right={<Button label="Erase" variant="danger" size="sm" onPress={m.wipe} />} last />
+        </Card>
+      </View>
+
+      <View style={s.group}>
+        <Label>ABOUT</Label>
+        <Small>
+          License to Pill {version}. It shows the plan you enter, reminds you, and records what you did. It doesn’t give medical advice or change your
+          treatment. Photos you scan are read on your phone and never uploaded. Medicine names follow the NHS Dictionary of Medicines and Devices (dm+d),
+          used under the Open Government Licence v3.0.
+        </Small>
+      </View>
     </>
   );
 }
 
-
-const st = StyleSheet.create({
-  banner: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: C.lineStrong, borderRadius: 14, paddingVertical: 4, paddingHorizontal: 14 },
-  bannerT: { fontSize: 13, color: C.mist },
-  alert: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 14, padding: 14, backgroundColor: 'rgba(255,107,107,0.14)', borderWidth: 1.5, borderColor: '#FF8A8A' },
-  alertT: { flex: 1, fontSize: 14, fontFamily: F.semi, color: C.ice, lineHeight: 19 },
-  centre: { position: 'absolute', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  cNm: { fontFamily: F.semi, textAlign: 'center', lineHeight: 26, letterSpacing: -0.2 },
-  cDs: { fontSize: 14, color: C.mist, textAlign: 'center' },
-  cEta: { color: C.signal, marginTop: 4 },
-  progRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  progT: { letterSpacing: 0.7, fontVariant: ['tabular-nums'] },
-  segs: { flexDirection: 'row', gap: 4 },
-  seg: { flex: 1, height: 6, borderRadius: 3, backgroundColor: 'rgba(143,180,217,0.22)' },
-  segOn: { backgroundColor: C.signal },
-  segSkip: { backgroundColor: 'rgba(143,180,217,0.45)' },
-  dose: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: 1, borderTopColor: C.line },
-  doseT: { fontSize: 13, fontVariant: ['tabular-nums'] },
-  dueT: { fontSize: 10, letterSpacing: 1.2, color: C.signal },
-  doseNm: { fontSize: 17, fontFamily: F.semi },
-  doseDone: { color: C.mist, textDecorationLine: 'line-through' },
-  doseSub: { fontSize: 13, color: C.mist },
-  kind: { fontSize: 10, letterSpacing: 1.2, color: C.signal },
-  acts: { flexDirection: 'row', gap: 6, alignItems: 'center' },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' },
-  cardNm: { fontSize: 18, fontFamily: F.semi },
-  cardSub: { fontSize: 14, color: C.mist, lineHeight: 20 },
-  times: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  timeChip: { paddingVertical: 5, paddingHorizontal: 9, borderRadius: 999, borderWidth: 1, borderStyle: 'dashed', borderColor: C.lineStrong },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  bars: { flexDirection: 'row', gap: 5, alignItems: 'flex-end', height: 120, borderBottomWidth: 1, borderBottomColor: C.lineStrong, paddingBottom: 4 },
+const s = StyleSheet.create({
+  group: { gap: 10 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  dueCard: { borderColor: C.primary, borderWidth: 2 },
+  doseTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  timePill: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: R.pill, backgroundColor: C.primarySoft },
+  timeT: { fontSize: 15, fontWeight: '700', color: C.primaryDark },
+  kind: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  doseActs: { flexDirection: 'row', gap: 10 },
+  doneRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  doneDot: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  summaryTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  badge: { alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderRadius: R.md, backgroundColor: C.primarySoft },
+  bigIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: C.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  bigIconSm: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  planRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  stats: { flexDirection: 'row', gap: 12 },
+  statNum: { fontSize: 30, fontWeight: '700', color: C.text },
+  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 5, height: 120 },
   barCol: { flex: 1, height: '100%', justifyContent: 'flex-end' },
-  bar: { borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: C.signal, minHeight: 2 },
-  barNone: { backgroundColor: 'rgba(143,180,217,0.2)' },
-  barToday: { backgroundColor: C.ice },
-  barLbl: { flexDirection: 'row', gap: 5 },
-  barLblT: { flex: 1, fontSize: 9, textAlign: 'center' },
-  dayH: { fontSize: 11, letterSpacing: 1.76, marginBottom: 6, fontFamily: F.monoMed },
-  entry: { flexDirection: 'row', gap: 10, paddingVertical: 9, borderTopWidth: 1, borderTopColor: C.line, alignItems: 'baseline' },
-  nameInp: { minHeight: 52, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: C.lineStrong, color: C.ice, fontFamily: F.regular, fontSize: 16 },
-  setrow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: 1, borderTopColor: C.line },
-  strong: { fontFamily: F.semi },
-  setP: { marginTop: 2, fontSize: 13, color: C.mist, lineHeight: 19 },
+  bar: { borderRadius: 4 },
+  barLbls: { flexDirection: 'row', gap: 5 },
+  barLbl: { flex: 1, textAlign: 'center', fontSize: 12 },
+  histRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+  rowLine: { borderTopWidth: 1, borderTopColor: C.line },
+  setRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
+  nameInput: { minHeight: 48, fontSize: 17, color: C.text },
 });
+
