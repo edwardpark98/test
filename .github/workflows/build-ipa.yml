@@ -7,6 +7,11 @@ name: Build iPhone app (AltStore)
 
 on:
   workflow_dispatch:
+    inputs:
+      min_xcode:
+        description: Oldest Xcode to accept (Expo SDK 58 officially needs 26.4)
+        default: '26.4'
+        required: true
 
 concurrency:
   group: build-ipa
@@ -23,9 +28,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Expo SDK 58 needs Xcode 26.4 or newer. Pick the newest installed Xcode
-      # (including release candidates) and stop early if none is new enough.
-      - name: Select Xcode 26.4 or newer
+      # Expo SDK 58 needs Xcode 26.4 or newer. Pick the newest installed Xcode and
+      # stop early if it is older than min_xcode.
+      - name: Select Xcode
+        env:
+          MIN_XCODE: ${{ inputs.min_xcode || '26.4' }}
         run: |
           ls -d /Applications/Xcode*.app || true
           best=""; bestv="0"
@@ -34,9 +41,12 @@ jobs:
             if [ "$(printf '%s\n%s\n' "$bestv" "$v" | sort -V | tail -1)" = "$v" ] && [ "$v" != "$bestv" ]; then best="$app"; bestv="$v"; fi
           done
           echo "Newest Xcode: $bestv at $best"
-          if [ "$(printf '%s\n%s\n' "26.4" "$bestv" | sort -V | head -1)" != "26.4" ]; then
-            echo "::error::This runner's newest Xcode is $bestv; Expo SDK 58 needs 26.4 or newer."
+          if [ "$(printf '%s\n%s\n' "$MIN_XCODE" "$bestv" | sort -V | head -1)" != "$MIN_XCODE" ]; then
+            echo "::error::This runner's newest Xcode is $bestv; this build needs $MIN_XCODE or newer (Expo SDK 58 officially needs 26.4)."
             exit 1
+          fi
+          if [ "$(printf '%s\n%s\n' "26.4" "$bestv" | sort -V | head -1)" != "26.4" ]; then
+            echo "::warning::Building with Xcode $bestv, older than the 26.4 Expo SDK 58 supports."
           fi
           sudo xcode-select -s "$best/Contents/Developer"
           xcodebuild -version
