@@ -1,6 +1,8 @@
 # Builds LicenseToPill.ipa on a GitHub-hosted Mac, for installing with AltStore.
 # Run it from GitHub: Actions -> "Build iPhone app (AltStore)" -> Run workflow.
-# The .ipa is attached to the run as the "LicenseToPill-ipa" download (a .zip holding LicenseToPill.ipa).
+# It tries an Intel and an Apple-silicon runner at once (GitHub's Apple-silicon Macs are often
+# full); each one that succeeds attaches a "LicenseToPill-ipa-<runner>" download (a .zip holding
+# LicenseToPill.ipa). Either download works.
 name: Build iPhone app (AltStore)
 
 on:
@@ -12,14 +14,32 @@ concurrency:
 
 jobs:
   ipa:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      # Expo SDK 58 needs Xcode 26.4 or newer. Pick the newest installed Xcode
+      # (including release candidates) and stop early if none is new enough.
+      - name: Select Xcode 26.4 or newer
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          best=""; bestv="0"
+          for app in /Applications/Xcode*.app; do
+            v=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || echo 0)
+            if [ "$(printf '%s\n%s\n' "$bestv" "$v" | sort -V | tail -1)" = "$v" ] && [ "$v" != "$bestv" ]; then best="$app"; bestv="$v"; fi
+          done
+          echo "Newest Xcode: $bestv at $best"
+          if [ "$(printf '%s\n%s\n' "26.4" "$bestv" | sort -V | head -1)" != "26.4" ]; then
+            echo "::error::This runner's newest Xcode is $bestv; Expo SDK 58 needs 26.4 or newer."
+            exit 1
+          fi
+          sudo xcode-select -s "$best/Contents/Developer"
+          xcodebuild -version
 
       - uses: actions/setup-node@v4
         with:
@@ -28,7 +48,6 @@ jobs:
 
       - name: Show tool versions
         run: |
-          xcodebuild -version
           node -v
           pod --version
 
@@ -37,7 +56,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LicenseToPill-ipa
+          name: LicenseToPill-ipa-${{ matrix.runner }}
           path: LicenseToPill.ipa
           retention-days: 30
           if-no-files-found: error

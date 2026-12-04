@@ -16,7 +16,7 @@ The `.ipa` (the app file) is built on a Mac in the cloud by GitHub Actions, so y
 
 1. On github.com, open the License to Pill repository → **Actions** → **Build iPhone app (AltStore)** → **Run workflow** → **Run workflow**. Skip this if Claude has already started a build for you.
 2. Wait for the green tick, usually 15–25 minutes.
-3. Open the run and, under **Artifacts**, download **LicenseToPill-ipa**. It is a .zip: double-click it to get **LicenseToPill.ipa**.
+3. Open the run and, under **Artifacts**, download **LicenseToPill-ipa-…**. It is a .zip: double-click it to get **LicenseToPill.ipa**.
 
 Scanning labels with the camera only works in this installed app, not in Expo Go.
 
